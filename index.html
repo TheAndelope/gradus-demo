@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090806">
+<title>Servo Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  /* Colours and font from the Gradus RL website */
+  :root {
+    --bg: #090806;
+    --surface: #11100d;
+    --surface-2: #18140f;
+    --border: #30271f;
+    --border-soft: #211b16;
+    --ink: #faf6ef;
+    --ink-dim: #c0b7aa;
+    --ink-faint: #8c8276;
+    --accent: #ff5500;
+    --accent-ink: #190b02;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+         color: var(--ink); background: var(--bg);
+         font-family: 'Manrope', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+  main { width: 100%; max-width: 32rem; margin: 0 auto; padding: 32px 20px; }
+
+  h1 { margin: 0 0 28px; font-size: 2rem; font-weight: 560; letter-spacing: -0.04em; text-align: center; }
+
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+           gap: 12px; margin-bottom: 20px; }
+  .actions { display: flex; gap: 8px; }
+  #status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink-dim); font-size: 14px; }
+  #status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); }
+  #status.on { color: var(--ink); }
+  #status.on::before { background: var(--accent); }
+
+  button { padding: 9px 16px; border: 1px solid var(--accent); border-radius: 999px;
+           background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 13px;
+           font-weight: 600; cursor: pointer; }
+  button.secondary { background: transparent; border-color: var(--border); color: var(--ink); }
+  button.secondary:enabled:hover { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  #error { margin: 0 0 12px; color: #ff9a6b; font-size: 14px; }
+  #error:empty { display: none; }
+
+  .card { margin-bottom: 10px; padding: 14px 18px 8px; border: 1px solid var(--border-soft);
+          border-radius: 12px; background: var(--surface); }
+  .row { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 14px; }
+  label { color: var(--ink-dim); }
+  output { font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  input[type=range]:disabled { cursor: default; opacity: .45; }
+
+  dialog { width: min(22rem, 92vw); padding: 20px; border: 1px solid var(--border); border-radius: 12px;
+           background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: rgb(5 4 3 / 75%); }
+  dialog h2 { margin: 0 0 6px; font-size: 1.15rem; font-weight: 600; }
+  dialog p { margin: 0 0 12px; color: var(--ink-dim); font-size: 14px; }
+  dialog button { width: 100%; margin-top: 8px; }
+  button.device { border-radius: 8px; border-color: var(--border); background: var(--surface-2);
+                  color: var(--ink); text-align: left; }
+  button.device:enabled:hover { border-color: var(--accent); }
+  .device small { display: block; margin-top: 2px; color: var(--ink-faint); font-weight: 400; }
+
+  /* footer glow and wordmark */
+  footer { position: relative; overflow: hidden; margin-top: auto; padding-top: 28px;
+           border-top: 1px solid var(--border-soft); background: #070604; }
+  footer::before { content: ''; position: absolute; inset: 20% -10% -35%; filter: blur(18px);
+    background: radial-gradient(ellipse at 50% 100%, rgb(255 179 111 / 50%) 0,
+                rgb(255 106 0 / 45%) 24%, rgb(195 62 0 / 24%) 50%, transparent 72%); }
+  footer p { position: relative; margin: 0 0 -0.065em; color: rgb(248 237 227 / 44%);
+             font-size: clamp(4rem, 15vw, 13rem); font-weight: 500; letter-spacing: -0.04em;
+             line-height: .92; text-align: center; white-space: nowrap;
+             text-shadow: 0 0 26px rgb(255 155 71 / 24%), 0 0 90px rgb(255 106 0 / 32%); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Servo control</h1>
+  <header>
+    <p id="status">Not connected</p>
+    <div class="actions">
+      <button id="center" class="secondary" disabled>Center all</button>
+      <button id="connect">Connect Bluetooth</button>
+    </div>
+  </header>
+  <p id="error" role="alert"></p>
+  <div id="servos"></div>
+</main>
+
+<footer aria-hidden="true"><p>Gradus RL</p></footer>
+
+<dialog id="picker">
+  <h2>Choose a device</h2>
+  <p id="scanStatus"></p>
+  <div id="deviceList"></div>
+  <button id="rescan">Scan again</button>
+  <button id="cancel" class="secondary">Cancel</button>
+</dialog>
+
+<script>
+const connectButton = document.getElementById('connect');
+const centerButton = document.getElementById('center');
+const statusLine = document.getElementById('status');
+const errorLine = document.getElementById('error');
+const sliders = [];
+
+let connected = false;
+let sending = false;      // servo commands in progress
+let connecting = false;   // connect or disconnect in progress
+let version = 0;          // changes on every user action, to ignore old replies
+const pending = new Map();   // servo number -> newest angle not yet sent
+const dragging = new Set();
+
+for (let n = 1; n <= 4; n++) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML =
+    `<div class="row"><label for="s${n}">Servo ${n}</label><output id="v${n}">135&deg;</output></div>` +
+    `<input type="range" id="s${n}" min="0" max="270" value="135" disabled>`;
+  document.getElementById('servos').appendChild(card);
+  const slider = card.querySelector('input');
+  slider.addEventListener('input', () => setServo(n, Number(slider.value)));
+  slider.addEventListener('pointerdown', () => dragging.add(n));
+  sliders.push(slider);
+}
+window.addEventListener('pointerup', () => dragging.clear());
+window.addEventListener('pointercancel', () => dragging.clear());
+
+// GET when there is no body, POST with JSON when there is one
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  };
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+function show(n, angle) {
+  sliders[n - 1].value = angle;
+  document.getElementById('v' + n).textContent = angle + '°';
+}
+
+function showStatus(text, on = false) {
+  statusLine.textContent = text;
+  statusLine.className = on ? 'on' : '';
+}
+
+function render(state) {
+  connected = state.connected;
+  sliders.forEach((slider, i) => {
+    slider.disabled = !connected;
+    if (!dragging.has(i + 1) && !pending.has(i + 1)) show(i + 1, state.angles[i]);
+  });
+  centerButton.disabled = !connected;
+  connectButton.textContent = connected ? 'Disconnect' : 'Connect Bluetooth';
+  showStatus(connected ? 'Connected' : 'Not connected', connected);
+}
+
+function setServo(n, angle) {
+  version++;
+  show(n, angle);
+  pending.set(n, angle);
+  flush();
+}
+
+// One request at a time; while waiting, only the newest angle per servo is kept
+async function flush() {
+  if (sending) return;
+  sending = true;
+  try {
+    while (pending.size) {
+      const [servo, angle] = pending.entries().next().value;
+      pending.delete(servo);
+      await api('/api/servo', { servo, angle });
+    }
+    errorLine.textContent = '';
+  } catch (error) {
+    pending.clear();
+    errorLine.textContent = 'Send failed: ' + error.message;
+  } finally {
+    sending = false;
+    version++;
+  }
+}
+
+async function changeConnection(path, body, message) {
+  connecting = true;
+  version++;
+  connectButton.disabled = true;
+  errorLine.textContent = '';
+  showStatus(message);
+  try {
+    render(await api(path, body));
+  } catch (error) {
+    errorLine.textContent = error.message;
+    showStatus('Not connected');
+  } finally {
+    connecting = false;
+    version++;
+    connectButton.disabled = false;
+  }
+}
+
+const picker = document.getElementById('picker');
+const scanStatus = document.getElementById('scanStatus');
+const deviceList = document.getElementById('deviceList');
+const rescanButton = document.getElementById('rescan');
+
+async function scan() {
+  rescanButton.disabled = true;
+  deviceList.replaceChildren();
+  scanStatus.textContent = 'Scanning (about 5 seconds)...';
+  try {
+    const { devices } = await api('/api/scan', {});
+    scanStatus.textContent = devices.length ? 'Click your board to connect.'
+      : 'No servo board found. Check it is powered and not connected elsewhere.';
+    for (const device of devices) {
+      const button = document.createElement('button');
+      button.className = 'device';
+      button.textContent = device.name;
+      const address = document.createElement('small');
+      address.textContent = device.address;
+      button.appendChild(address);
+      button.addEventListener('click', () => {
+        picker.close();
+        changeConnection('/api/connect', { address: device.address }, 'Connecting...');
+      });
+      deviceList.appendChild(button);
+    }
+  } catch (error) {
+    scanStatus.textContent = 'Scan failed: ' + error.message;
+  } finally {
+    rescanButton.disabled = false;
+  }
+}
+
+connectButton.addEventListener('click', () => {
+  if (connected) {
+    changeConnection('/api/disconnect', {}, 'Disconnecting...');
+  } else {
+    errorLine.textContent = '';
+    picker.showModal();
+    if (!rescanButton.disabled) scan();   // skip if a scan is still running
+  }
+});
+rescanButton.addEventListener('click', scan);
+document.getElementById('cancel').addEventListener('click', () => picker.close());
+
+centerButton.addEventListener('click', () => {
+  for (let n = 1; n <= 4; n++) setServo(n, 135);
+});
+
+// Keeps the page in step with the server, including moves made by an agent
+async function poll() {
+  const before = version;
+  try {
+    const state = await api('/api/state');
+    if (!sending && !connecting && version === before) render(state);
+  } catch (error) {
+    showStatus('Cannot reach the Python server');
+    sliders.forEach(slider => slider.disabled = true);
+    centerButton.disabled = true;
+  }
+  setTimeout(poll, 500);
+}
+poll();
+</script>
+</body>
+</html>
